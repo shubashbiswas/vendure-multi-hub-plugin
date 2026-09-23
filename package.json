@@ -1,0 +1,62 @@
+{
+  "name": "@suisuto/vendure-plugin-multi-hub",
+  "version": "1.0.0",
+  "description": "Multi-hub fulfillment and warehouse routing plugin for Vendure",
+  "author": "Suisuto",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/suisuto/vendure-multi-hub-plugin.git"
+  },
+  "bugs": {
+    "url": "https://github.com/suisuto/vendure-multi-hub-plugin/issues"
+  },
+  "homepage": "https://github.com/suisuto/vendure-multi-hub-plugin#readme",
+  "keywords": [
+    "vendure",
+    "vendure-plugin",
+    "multi-hub",
+    "fulfillment",
+    "warehouse",
+    "inventory",
+    "shipping",
+    "ecommerce"
+  ],
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "ts-node -T tests/multi-hub.spec.ts"
+  },
+  "peerDependencies": {
+    "@nestjs/common": ">=10.0.0",
+    "@nestjs/graphql": ">=12.0.0",
+    "@vendure/core": ">=3.0.0",
+    "@vendure/dashboard": ">=3.0.0",
+    "typeorm": ">=0.3.0"
+  },
+  "dependencies": {
+    "graphql-tag": "^2.12.7",
+    "lucide-react": "^0.536.0"
+  },
+  "devDependencies": {
+    "@nestjs/common": "11.2.5",
+    "@nestjs/graphql": "13.1.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@vendure/core": "3.7.3",
+    "@vendure/dashboard": "3.7.3",
+    "react": "^19.0.0",
+    "typeorm": "^1.1.1",
+    "typescript": "^5.8.0"
+  }
+}
