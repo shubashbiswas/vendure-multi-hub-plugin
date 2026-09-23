@@ -13,21 +13,36 @@
 
 ---
 
+```
+apps/packages/multi-hub/
+├── constants/          # Hub definitions, carrier presets, action constants
+├── dashboard/          # Vendure Admin Dashboard extension
+├── resolvers/          # Admin GraphQL queries and mutations
+├── services/           # Fulfillment splitting and stock query services
+├── shipping/           # Dynamic split-shipping calculator & eligibility checker
+├── strategies/         # MultiHubStockLocationStrategy
+├── tests/              # Jest unit test suite (17 tests)
+├── types/              # Hub metadata and GraphQL typings
+├── multi-hub.plugin.ts # Plugin bootstrap & UI extension registration
+├── package.json
+└── README.md           # Documentation & SOPs
+```
+
 ## 2. Core Capabilities
 
-### 2.1 Multi-Hub Stock Location Strategy ([`multi-hub-stock-location.strategy.ts`](./multi-hub-stock-location.strategy.ts))
+### 2.1 Multi-Hub Stock Location Strategy ([`strategies/multi-hub-stock-location.strategy.ts`](./strategies/multi-hub-stock-location.strategy.ts))
 Replaces single-warehouse allocation by directing order line items to physical stock locations based on:
 1. **`StockLocation.customFields.hubCode`**: Exact match against the product's assigned `originHub` (e.g. `'BD_HUB'`, `'IN_HUB'`).
 2. **Location Name Matching**: Case-insensitive location name match (e.g. `'Bangladesh Hub'`).
 3. **Regional Prefix Matching**: ISO country code prefix match (`'BD'` / `'IN'`).
 4. **Primary Fallback**: Default primary location if unassigned.
 
-### 2.2 Split-Shipping Surcharge & Dynamic Calculator ([`multi-hub-shipping.ts`](./multi-hub-shipping.ts))
+### 2.2 Split-Shipping Surcharge & Dynamic Calculator ([`shipping/multi-hub-shipping.ts`](./shipping/multi-hub-shipping.ts))
 - **Domestic Fulfillment (1 Hub to Domestic Destination)**: Flat domestic rate (e.g. 120 BDT or 120 INR).
 - **International Single Hub (1 Hub to Foreign Destination)**: Base cross-border rate (e.g. $25.00 USD).
 - **Dual-Hub / Multi-Hub Split Parcels**: When an order contains items originating from different workshops (e.g. 1 Jamdani saree from BD + 1 Banarasi scarf from IN), charges **per-origin-hub international rate** ($25.00 × 2 hubs = $50.00).
 
-### 2.3 Automatic Multi-Fulfillment Order Splitting ([`multi-hub-fulfillment.service.ts`](./multi-hub-fulfillment.service.ts))
+### 2.3 Automatic Multi-Fulfillment Order Splitting ([`services/multi-hub-fulfillment.service.ts`](./services/multi-hub-fulfillment.service.ts))
 - Automatically groups order lines by physical origin supply hub.
 - When an order transitions to fulfillment, generates **independent Vendure `Fulfillment` entities** for each origin hub.
 - Assigns dedicated carriers and tracking codes (e.g. Pathao for Narayanganj dispatch, Delhivery for Varanasi dispatch, DHL Express for export).

@@ -1,15 +1,14 @@
 import { PluginCommonModule, VendurePlugin } from '@vendure/core';
 import { gql } from 'graphql-tag';
-import { MultiHubStockLocationStrategy } from './multi-hub-stock-location.strategy';
-import { MultiHubService } from './multi-hub.service';
-import { MultiHubShopResolver } from './multi-hub-shop.resolver';
+import { MultiHubStockLocationStrategy } from './strategies/multi-hub-stock-location.strategy';
+import { MultiHubService } from './services/multi-hub.service';
+import { MultiHubShopResolver } from './resolvers/multi-hub-shop.resolver';
 import {
     multiHubShippingEligibilityChecker,
     multiHubShippingCalculator,
-} from './multi-hub-shipping';
-
-import { MultiHubFulfillmentService } from './multi-hub-fulfillment.service';
-import { MultiHubAdminResolver } from './multi-hub-admin.resolver';
+} from './shipping/multi-hub-shipping';
+import { MultiHubFulfillmentService } from './services/multi-hub-fulfillment.service';
+import { MultiHubAdminResolver } from './resolvers/multi-hub-admin.resolver';
 
 const shopApiExtensions = gql`
     type AvailableMarket {
@@ -79,4 +78,3 @@ const adminApiExtensions = gql`
     dashboard: './dashboard',
 })
 export class MultiHubPlugin {}
-

@@ -14,18 +14,8 @@ import {
     StockLocationService,
     TransactionalConnection,
 } from '@vendure/core';
-import { MultiHubFulfillmentService } from './multi-hub-fulfillment.service';
-
-export interface FulfillmentHubDto {
-    id: ID;
-    name: string;
-    description?: string;
-    hubCode?: string;
-    countryCode?: string;
-    domesticCarrier?: string;
-    crossBorderCarrier?: string;
-    standardTransitDays?: number;
-}
+import { MultiHubFulfillmentService } from '../services/multi-hub-fulfillment.service';
+import { FulfillmentHubDto } from '../types/multi-hub.types';
 
 @Resolver()
 export class MultiHubAdminResolver {
@@ -60,17 +50,25 @@ export class MultiHubAdminResolver {
     @Allow(Permission.ReadOrder)
     async multiHubOrders(
         @Ctx() ctx: RequestContext,
-        @Args('take', { nullable: true }) take = 10,
-        @Args('skip', { nullable: true }) skip = 0,
+        @Args('take', { nullable: true }) take?: number,
+        @Args('skip', { nullable: true }) skip?: number,
     ) {
-        return this.orderService.findAll(ctx, {
-            take,
-            skip,
+        const locations = (await this.stockLocationService.findAll(ctx)).items;
+        const orders = await this.orderService.findAll(ctx, {
+            take: take ?? 50,
+            skip: skip ?? 0,
             filter: {
-                // @ts-ignore
-                isMultiHubOrder: { eq: true },
+                active: { eq: false },
             },
         });
+
+        // Filter and augment with multiHub metadata
+        const multiHubItems = orders.items.filter(order => this.fulfillmentService.isMultiHubOrder(order));
+
+        return {
+            items: multiHubItems,
+            totalItems: multiHubItems.length,
+        };
     }
 
     @Mutation()
@@ -82,9 +80,7 @@ export class MultiHubAdminResolver {
     ): Promise<Product> {
         return this.productService.update(ctx, {
             id: productId,
-            customFields: {
-                originHub,
-            },
+            customFields: { originHub },
         });
     }
 

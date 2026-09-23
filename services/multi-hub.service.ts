@@ -13,8 +13,7 @@ import {
     TransactionalConnection,
     User,
 } from '@vendure/core';
-
-const loggerCtx = 'MultiHubPlugin';
+import { LOGGER_CTX_MULTI_HUB } from '../constants/multi-hub.constants';
 
 @Injectable()
 export class MultiHubService implements OnApplicationBootstrap {
@@ -31,7 +30,7 @@ export class MultiHubService implements OnApplicationBootstrap {
         try {
             await this.initMultiHubEntities();
         } catch (err: any) {
-            Logger.error(`Failed to initialize Multi-Hub entities: ${err?.message}`, loggerCtx, err?.stack);
+            Logger.error(`Failed to initialize Multi-Hub entities: ${err?.message}`, LOGGER_CTX_MULTI_HUB, err?.stack);
         }
     }
 
@@ -54,7 +53,7 @@ export class MultiHubService implements OnApplicationBootstrap {
         });
 
         if (!superAdminUser) {
-            Logger.warn('SuperAdmin user not found, skipping Multi-Hub entity bootstrap', loggerCtx);
+            Logger.warn('SuperAdmin user not found, skipping Multi-Hub entity bootstrap', LOGGER_CTX_MULTI_HUB);
             return;
         }
 
@@ -70,7 +69,7 @@ export class MultiHubService implements OnApplicationBootstrap {
         const channelTokens = new Set(channels.items.map(c => c.token));
 
         if (!channelTokens.has('global')) {
-            Logger.info('Creating Dedicated Global Storefront Channel (USD)', loggerCtx);
+            Logger.info('Creating Dedicated Global Storefront Channel (USD)', LOGGER_CTX_MULTI_HUB);
             await this.channelService.create(ctx, {
                 code: 'global',
                 token: 'global',
@@ -116,10 +115,10 @@ export class MultiHubService implements OnApplicationBootstrap {
             const standardTransitDays = countryCode === 'BD' ? 2 : 3;
 
             if (!locationNames.has(hubName.toLowerCase())) {
-                Logger.info(`Creating StockLocation dynamically: ${hubName} (${hubCode})`, loggerCtx);
+                Logger.info(`Creating StockLocation dynamically: ${hubName} (${hubCode})`, LOGGER_CTX_MULTI_HUB);
                 await this.stockLocationService.create(ctx, {
                     name: hubName,
-                    description: `Physical warehouse and dispatch center for ${displayName}`,
+                    description: `Primary dispatch & fulfilment center for ${displayName} Region`,
                     customFields: {
                         hubCode,
                         countryCode,
@@ -128,20 +127,18 @@ export class MultiHubService implements OnApplicationBootstrap {
                         standardTransitDays,
                     },
                 });
-                locationNames.add(hubName.toLowerCase());
             }
 
-            // Dynamically ensure regional agent role exists
-            const roleCode = `${channel.code}-agent`;
+            // Dynamically ensure role exists for each regional channel
+            const roleCode = `${countryCode.toLowerCase()}-hub-agent`;
             if (!roleCodes.has(roleCode)) {
-                Logger.info(`Creating Role dynamically: ${roleCode}`, loggerCtx);
+                Logger.info(`Creating Regional Agent Role dynamically: ${roleCode}`, LOGGER_CTX_MULTI_HUB);
                 await this.roleService.create(ctx, {
                     code: roleCode,
-                    description: `Regional agent managing ${displayName} (${channel.code}) inventory and fulfillment`,
+                    description: `Fulfillment and dispatch operator for ${displayName} Hub`,
                     permissions: agentPermissions,
-                    channelIds: [channel.id, defaultChannel.id],
+                    channelIds: [channel.id],
                 });
-                roleCodes.add(roleCode);
             }
         }
     }

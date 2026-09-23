@@ -3,6 +3,10 @@ import {
     ShippingCalculator,
     ShippingEligibilityChecker,
 } from '@vendure/core';
+import {
+    DEFAULT_DOMESTIC_RATE,
+    DEFAULT_INTERNATIONAL_RATE_PER_HUB,
+} from '../constants/multi-hub.constants';
 
 export const multiHubShippingEligibilityChecker = new ShippingEligibilityChecker({
     code: 'multi-hub-shipping-eligibility-checker',
@@ -35,12 +39,12 @@ export const multiHubShippingCalculator = new ShippingCalculator({
     args: {
         domesticRate: {
             type: 'int',
-            defaultValue: 120, // minor currency units (e.g. 120 BDT or 120 INR)
+            defaultValue: DEFAULT_DOMESTIC_RATE, // minor currency units (e.g. 120 BDT or 120 INR)
             description: [{ languageCode: LanguageCode.en, value: 'Domestic flat rate (in minor currency units)' }],
         },
         internationalRatePerHub: {
             type: 'int',
-            defaultValue: 2500, // minor currency units (e.g. $25.00 USD)
+            defaultValue: DEFAULT_INTERNATIONAL_RATE_PER_HUB, // minor currency units (e.g. $25.00 USD)
             description: [{ languageCode: LanguageCode.en, value: 'International shipping rate per originating supply hub' }],
         },
     },
@@ -58,32 +62,26 @@ export const multiHubShippingCalculator = new ShippingCalculator({
         const isDomestic = Boolean(
             destCountry &&
             hubsInOrder.size === 1 &&
-            Array.from(hubsInOrder).every(hub => {
-                const h = hub.toUpperCase();
-                return (
-                    h === destCountry ||
-                    h.startsWith(`${destCountry}_`) ||
-                    h.startsWith(`${destCountry} `) ||
-                    h.includes(destCountry)
-                );
-            })
+            (
+                (destCountry === 'BD' && hubsInOrder.has('BD_HUB')) ||
+                (destCountry === 'IN' && hubsInOrder.has('IN_HUB'))
+            )
         );
 
         if (isDomestic) {
             return {
                 price: args.domesticRate,
-                priceIncludesTax: ctx.channel.pricesIncludeTax,
+                priceIncludesTax: false,
                 taxRate: 0,
             };
         }
 
-        // Cross-border / international: rate per physical supply hub
-        const hubCount = Math.max(1, hubsInOrder.size);
-        const price = args.internationalRatePerHub * hubCount;
+        const distinctHubCount = Math.max(1, hubsInOrder.size);
+        const totalPrice = distinctHubCount * args.internationalRatePerHub;
 
         return {
-            price,
-            priceIncludesTax: ctx.channel.pricesIncludeTax,
+            price: totalPrice,
+            priceIncludesTax: false,
             taxRate: 0,
         };
     },
