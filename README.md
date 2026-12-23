@@ -1,4 +1,4 @@
-# @suisuto/vendure-plugin-multi-hub
+# @suisuto/vendure-multi-hub-plugin
 
 > **Suisuto Dual-Hub Fulfillment, Stock Location Allocation, and Split-Shipping Engine for Vendure**
 
@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-`@suisuto/vendure-plugin-multi-hub` orchestrates the dual-hub artisan manufacturing and logistics model for **Suisuto Haute Couture**:
+`@suisuto/vendure-multi-hub-plugin` orchestrates the dual-hub artisan manufacturing and logistics model for **Suisuto Haute Couture**:
 - **Bangladesh Hub (`BD_HUB`)**: Narayanganj / Dhaka Atelier — domestic carrier **Pathao**, payment via **SSLCOMMERZ**, local currency **BDT (৳)**.
 - **India Hub (`IN_HUB`)**: Varanasi / Delhi Atelier — domestic carrier **Delhivery**, payment via **Razorpay**, local currency **INR (₹)**.
 - **Global Export Channel (`DUAL_HUB`)**: Cross-border fulfillment via **DHL Express**, payment via **Stripe**, currency **USD ($)**.
@@ -21,9 +21,10 @@ apps/packages/multi-hub/
 ├── services/           # Fulfillment splitting and stock query services
 ├── shipping/           # Dynamic split-shipping calculator & eligibility checker
 ├── strategies/         # MultiHubStockLocationStrategy
-├── tests/              # Jest unit test suite (17 tests)
+├── tests/              # Unit test suite (17 tests)
 ├── types/              # Hub metadata and GraphQL typings
-├── multi-hub.plugin.ts # Plugin bootstrap & UI extension registration
+├── index.ts            # Package entry point
+├── multi-hub.plugin.ts # Plugin bootstrap, custom fields & UI extension registration
 ├── package.json
 └── README.md           # Documentation & SOPs
 ```
@@ -98,8 +99,8 @@ extend type Mutation {
 
 | Domain | Plugin Package | Core Responsibility |
 |---|---|---|
-| **Market (Customer Destination)** | `@suisuto/vendure-plugin-multi-market` | Customer's buying channel (`/`, `/in/`, `/bd/`), pricing currency, language, and local payment gateway. |
-| **Hub (Supply Provenance)** | `@suisuto/vendure-plugin-multi-hub` | Physical warehouse / workshop location (`BD_HUB`, `IN_HUB`), stock allocation, split shipping, and discrete fulfillment legs. |
+| **Market (Customer Destination)** | `@suisuto/vendure-multisite-plugin` | Customer's buying channel (`/`, `/in/`, `/bd/`), pricing currency, language, and local payment gateway. |
+| **Hub (Supply Provenance)** | `@suisuto/vendure-multi-hub-plugin` | Physical warehouse / workshop location (`BD_HUB`, `IN_HUB`), stock allocation, split shipping, and discrete fulfillment legs. |
 
 > **Market-Switching Cart Behavior**:  
 > In accordance with strict Vendure channel and currency isolation, carts created in one market (e.g. INR in `/in`) do **not** carry over when navigating to another market (e.g. BDT in `/bd`). The storefront provides a luxury confirmation dialog informing visitors that their active shopping bag remains safely preserved in their current market when switching regions.
@@ -114,7 +115,7 @@ Run the dedicated test suite:
 pnpm run test:multi-hub
 
 # Build multi-hub package
-pnpm --filter @suisuto/vendure-plugin-multi-hub build
+pnpm --filter @suisuto/vendure-multi-hub-plugin build
 ```
 
 ---

@@ -3,8 +3,6 @@ import {
     Channel,
     ChannelService,
     ConfigService,
-    CurrencyCode,
-    LanguageCode,
     Logger,
     Permission,
     RequestContextService,
@@ -62,84 +60,68 @@ export class MultiHubService implements OnApplicationBootstrap {
             user: superAdminUser,
         });
 
-        const defaultChannel = await this.channelService.getDefaultChannel(ctx);
+        await this.connection.withTransaction(ctx, async txCtx => {
+            const channels = await this.channelService.findAll(txCtx);
 
-        // 1. Ensure dedicated storefront Global Channel exists
-        let channels = await this.channelService.findAll(ctx);
-        const channelTokens = new Set(channels.items.map(c => c.token));
+            // Ensure Stock Locations and Regional Agent Roles exist dynamically for all regional channels
+            const locations = await this.stockLocationService.findAll(txCtx);
+            const locationNames = new Set(locations.items.map(l => l.name.toLowerCase()));
 
-        if (!channelTokens.has('global')) {
-            Logger.info('Creating Dedicated Global Storefront Channel (USD)', LOGGER_CTX_MULTI_HUB);
-            await this.channelService.create(ctx, {
-                code: 'global',
-                token: 'global',
-                defaultLanguageCode: LanguageCode.en,
-                currencyCode: CurrencyCode.USD,
-                pricesIncludeTax: false,
-                defaultShippingZoneId: defaultChannel.defaultShippingZone?.id,
-                defaultTaxZoneId: defaultChannel.defaultTaxZone?.id,
-            });
-            channels = await this.channelService.findAll(ctx);
-        }
+            const roles = await this.roleService.findAll(txCtx);
+            const roleCodes = new Set(roles.items.map(r => r.code));
 
-        // 2. Ensure Stock Locations and Regional Agent Roles exist dynamically for all regional channels
-        const locations = await this.stockLocationService.findAll(ctx);
-        const locationNames = new Set(locations.items.map(l => l.name.toLowerCase()));
+            const agentPermissions = [
+                Permission.ReadCatalog,
+                Permission.UpdateCatalog,
+                Permission.ReadOrder,
+                Permission.CreateOrder,
+                Permission.UpdateOrder,
+                Permission.ReadCustomer,
+                Permission.ReadStockLocation,
+                Permission.UpdateStockLocation,
+            ];
 
-        const roles = await this.roleService.findAll(ctx);
-        const roleCodes = new Set(roles.items.map(r => r.code));
+            for (const channel of channels.items) {
+                if (channel.code === '__default_channel__' || channel.code === 'global') {
+                    continue;
+                }
 
-        const agentPermissions = [
-            Permission.ReadCatalog,
-            Permission.UpdateCatalog,
-            Permission.ReadOrder,
-            Permission.CreateOrder,
-            Permission.UpdateOrder,
-            Permission.ReadCustomer,
-            Permission.ReadStockLocation,
-            Permission.UpdateStockLocation,
-        ];
+                const displayName = this.getChannelDisplayName(channel);
+                const hubName = `${displayName} Hub`;
+                const cleanCode = (channel.code || channel.token || '').trim().toUpperCase();
+                const countryCode = cleanCode.length === 2 ? cleanCode : cleanCode.slice(0, 2) || 'GLOBAL';
+                const hubCode = `${countryCode}_HUB`;
+                const domesticCarrier = 'Standard Domestic Courier';
+                const crossBorderCarrier = 'DHL Express';
+                const standardTransitDays = 3;
 
-        for (const channel of channels.items) {
-            if (channel.code === '__default_channel__' || channel.code === 'global') {
-                continue;
+                if (!locationNames.has(hubName.toLowerCase())) {
+                    Logger.info(`Creating StockLocation dynamically: ${hubName} (${hubCode})`, LOGGER_CTX_MULTI_HUB);
+                    await this.stockLocationService.create(txCtx, {
+                        name: hubName,
+                        description: `Primary dispatch & fulfilment center for ${displayName} Region`,
+                        customFields: {
+                            hubCode,
+                            countryCode,
+                            domesticCarrier,
+                            crossBorderCarrier,
+                            standardTransitDays,
+                        },
+                    });
+                }
+
+                // Dynamically ensure role exists for each regional channel
+                const roleCode = `${countryCode.toLowerCase()}-hub-agent`;
+                if (!roleCodes.has(roleCode)) {
+                    Logger.info(`Creating Regional Agent Role dynamically: ${roleCode}`, LOGGER_CTX_MULTI_HUB);
+                    await this.roleService.create(txCtx, {
+                        code: roleCode,
+                        description: `Fulfillment and dispatch operator for ${displayName} Hub`,
+                        permissions: agentPermissions,
+                        channelIds: [channel.id],
+                    });
+                }
             }
-
-            // Dynamically ensure stock location exists for each regional channel
-            const displayName = this.getChannelDisplayName(channel);
-            const hubName = `${displayName} Hub`;
-            const countryCode = channel.code.length === 2 ? channel.code.toUpperCase() : (channel.token.length === 2 ? channel.token.toUpperCase() : 'BD');
-            const hubCode = `${countryCode}_HUB`;
-            const domesticCarrier = countryCode === 'BD' ? 'Pathao' : countryCode === 'IN' ? 'Delhivery' : 'Domestic Courier';
-            const crossBorderCarrier = 'DHL Express';
-            const standardTransitDays = countryCode === 'BD' ? 2 : 3;
-
-            if (!locationNames.has(hubName.toLowerCase())) {
-                Logger.info(`Creating StockLocation dynamically: ${hubName} (${hubCode})`, LOGGER_CTX_MULTI_HUB);
-                await this.stockLocationService.create(ctx, {
-                    name: hubName,
-                    description: `Primary dispatch & fulfilment center for ${displayName} Region`,
-                    customFields: {
-                        hubCode,
-                        countryCode,
-                        domesticCarrier,
-                        crossBorderCarrier,
-                        standardTransitDays,
-                    },
-                });
-            }
-
-            // Dynamically ensure role exists for each regional channel
-            const roleCode = `${countryCode.toLowerCase()}-hub-agent`;
-            if (!roleCodes.has(roleCode)) {
-                Logger.info(`Creating Regional Agent Role dynamically: ${roleCode}`, LOGGER_CTX_MULTI_HUB);
-                await this.roleService.create(ctx, {
-                    code: roleCode,
-                    description: `Fulfillment and dispatch operator for ${displayName} Hub`,
-                    permissions: agentPermissions,
-                    channelIds: [channel.id],
-                });
-            }
-        }
+        });
     }
 }

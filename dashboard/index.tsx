@@ -1,4 +1,3 @@
-import React from 'react';
 import { defineDashboardExtension } from '@vendure/dashboard';
 import { HubControlPage } from './hub-control-page';
 

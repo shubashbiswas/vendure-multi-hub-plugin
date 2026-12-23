@@ -1,5 +1,16 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { api } from '@vendure/dashboard';
+import React, { useState, useMemo } from 'react';
+import {
+    ActionBarItem,
+    Button,
+    FullWidthPageBlock,
+    Page,
+    PageActionBar,
+    PageLayout,
+    PageTitle,
+    api,
+    useQuery,
+    useQueryClient,
+} from '@vendure/dashboard';
 import {
     Warehouse,
     Truck,
@@ -248,15 +259,134 @@ const UPDATE_PRODUCT_HUB_MUTATION = `
     }
 `;
 
+const MULTI_HUB_QUERY_KEY = ['suisuto', 'multi-hub', 'dashboard'] as const;
+
+const executeGql = async (query: string, variables?: any) => {
+    if (api && typeof (api as any).query === 'function' && !query.trim().startsWith('mutation')) {
+        return (api as any).query(query, variables);
+    }
+    if (api && typeof (api as any).mutate === 'function' && query.trim().startsWith('mutation')) {
+        return (api as any).mutate(query, variables);
+    }
+    const res = await fetch('/admin-api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ query, variables }),
+    });
+    const json = await res.json();
+    if (json.errors?.length) {
+        throw new Error(json.errors[0].message);
+    }
+    return json.data;
+};
+
+interface HubDashboardData {
+    locations: StockLocationItem[];
+    channels: ChannelItem[];
+    shippingMethods: ShippingMethodItem[];
+    products: ProductItem[];
+    orders: OrderAuditItem[];
+}
+
 export function HubControlPage() {
+    const queryClient = useQueryClient();
+    const {
+        data,
+        isFetching,
+        error: queryError,
+        refetch,
+    } = useQuery<HubDashboardData>({
+        queryKey: MULTI_HUB_QUERY_KEY,
+        queryFn: async () => {
+            const [locData, channelData, shipData, prodData, orderData] = await Promise.all([
+                executeGql(GET_LOCATIONS_QUERY).catch(() => ({ stockLocations: { items: [] } })),
+                executeGql(GET_CHANNELS_QUERY).catch(() => ({ channels: { items: [] } })),
+                executeGql(GET_SHIPPING_METHODS_QUERY).catch(() => ({ shippingMethods: { items: [] } })),
+                executeGql(GET_PRODUCTS_QUERY, { options: { take: 50 } }).catch(() => ({ products: { items: [] } })),
+                executeGql(GET_ORDERS_QUERY, { options: { take: 25 } }).catch(() => ({ orders: { items: [] } })),
+            ]);
+
+            const locations: StockLocationItem[] = locData?.stockLocations?.items ?? [];
+            const channels: ChannelItem[] = channelData?.channels?.items ?? [];
+
+            const shippingMethods: ShippingMethodItem[] = (shipData?.shippingMethods?.items ?? []).map((m: any) => {
+                let domesticRate = 120;
+                let internationalRatePerHub = 2500;
+                if (m.calculator?.args) {
+                    for (const arg of m.calculator.args) {
+                        if (arg.name === 'domesticRate') domesticRate = Number(arg.value);
+                        if (arg.name === 'internationalRatePerHub') internationalRatePerHub = Number(arg.value);
+                    }
+                }
+                return {
+                    id: m.id,
+                    code: m.code,
+                    name: m.name,
+                    description: m.description,
+                    checkerCode: m.checker?.code,
+                    calculatorCode: m.calculator?.code,
+                    domesticRate,
+                    internationalRatePerHub,
+                };
+            });
+
+            const products: ProductItem[] = (prodData?.products?.items ?? []).map((p: any) => {
+                const variants = p.variants || [];
+                const stockOnHand = variants.reduce((sum: number, v: any) => sum + (v.stockOnHand || 0), 0);
+                const stockAllocated = variants.reduce((sum: number, v: any) => sum + (v.stockAllocated || 0), 0);
+                return {
+                    id: p.id,
+                    name: p.name,
+                    slug: p.slug,
+                    originHub: p.customFields?.originHub || '',
+                    preview: p.featuredAsset?.preview,
+                    variantsCount: variants.length,
+                    totalStockOnHand: stockOnHand,
+                    totalStockAllocated: stockAllocated,
+                };
+            });
+
+            const orders: OrderAuditItem[] = (orderData?.orders?.items ?? []).map((o: any) => {
+                const hubsSet = new Set<string>();
+                for (const line of o.lines || []) {
+                    const hub = line.productVariant?.product?.customFields?.originHub;
+                    if (hub) hubsSet.add(hub);
+                }
+                const hubs = Array.from(hubsSet);
+                const shippingFee = o.shippingLines?.[0]?.priceWithTax;
+                return {
+                    id: o.id,
+                    code: o.code,
+                    state: o.state,
+                    orderPlacedAt: o.orderPlacedAt,
+                    totalWithTax: o.totalWithTax,
+                    currencyCode: o.currencyCode,
+                    destinationCountry: o.shippingAddress?.countryCode || 'N/A',
+                    hubs,
+                    isMultiHub: Boolean(o.customFields?.isMultiHubOrder || hubs.length > 1),
+                    recipientKycId: o.customFields?.recipientKycId,
+                    itemCount: (o.lines || []).reduce((sum: number, l: any) => sum + (l.quantity || 1), 0),
+                    shippingFee,
+                };
+            });
+
+            return { locations, channels, shippingMethods, products, orders };
+        },
+        staleTime: 60_000,
+        refetchOnWindowFocus: false,
+    });
+
     const [activeTab, setActiveTab] = useState<'locations' | 'inventory' | 'shipping' | 'orders'>('locations');
-    const [locations, setLocations] = useState<StockLocationItem[]>([]);
-    const [products, setProducts] = useState<ProductItem[]>([]);
-    const [shippingMethods, setShippingMethods] = useState<ShippingMethodItem[]>([]);
-    const [orders, setOrders] = useState<OrderAuditItem[]>([]);
-    const [channels, setChannels] = useState<ChannelItem[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+    const locations = data?.locations ?? [];
+    const products = data?.products ?? [];
+    const shippingMethods = data?.shippingMethods ?? [];
+    const orders = data?.orders ?? [];
+    const channels = data?.channels ?? [];
+    const [actionError, setError] = useState<string | null>(null);
+    const error =
+        actionError ??
+        (queryError instanceof Error ? queryError.message : queryError ? String(queryError) : null);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
     // Filters
@@ -278,130 +408,10 @@ export function HubControlPage() {
     const [simDestCountry, setSimDestCountry] = useState('BD');
     const [simSelectedHubs, setSimSelectedHubs] = useState<string[]>(['BD_HUB']);
 
-    const executeGql = async (query: string, variables?: any) => {
-        if (api && typeof (api as any).query === 'function' && !query.trim().startsWith('mutation')) {
-            return (api as any).query(query, variables);
-        }
-        if (api && typeof (api as any).mutate === 'function' && query.trim().startsWith('mutation')) {
-            return (api as any).mutate(query, variables);
-        }
-        const res = await fetch('/admin-api', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ query, variables }),
-        });
-        const json = await res.json();
-        if (json.errors?.length) {
-            throw new Error(json.errors[0].message);
-        }
-        return json.data;
-    };
-
-    const loadData = useCallback(async () => {
-        setLoading(true);
+    const loadData = async () => {
         setError(null);
-        try {
-            const [locData, channelData, shipData, prodData, orderData] = await Promise.all([
-                executeGql(GET_LOCATIONS_QUERY).catch(() => ({ stockLocations: { items: [] } })),
-                executeGql(GET_CHANNELS_QUERY).catch(() => ({ channels: { items: [] } })),
-                executeGql(GET_SHIPPING_METHODS_QUERY).catch(() => ({ shippingMethods: { items: [] } })),
-                executeGql(GET_PRODUCTS_QUERY, { options: { take: 50 } }).catch(() => ({ products: { items: [] } })),
-                executeGql(GET_ORDERS_QUERY, { options: { take: 25 } }).catch(() => ({ orders: { items: [] } })),
-            ]);
-
-            // Process Stock Locations
-            if (locData?.stockLocations?.items) {
-                setLocations(locData.stockLocations.items);
-            }
-
-            // Process Channels
-            if (channelData?.channels?.items) {
-                setChannels(channelData.channels.items);
-            }
-
-            // Process Shipping Methods
-            if (shipData?.shippingMethods?.items) {
-                const parsedMethods: ShippingMethodItem[] = shipData.shippingMethods.items.map((m: any) => {
-                    let domesticRate = 120;
-                    let internationalRatePerHub = 2500;
-                    if (m.calculator?.args) {
-                        for (const arg of m.calculator.args) {
-                            if (arg.name === 'domesticRate') domesticRate = Number(arg.value);
-                            if (arg.name === 'internationalRatePerHub') internationalRatePerHub = Number(arg.value);
-                        }
-                    }
-                    return {
-                        id: m.id,
-                        code: m.code,
-                        name: m.name,
-                        description: m.description,
-                        checkerCode: m.checker?.code,
-                        calculatorCode: m.calculator?.code,
-                        domesticRate,
-                        internationalRatePerHub,
-                    };
-                });
-                setShippingMethods(parsedMethods);
-            }
-
-            // Process Products
-            if (prodData?.products?.items) {
-                const mappedProducts: ProductItem[] = prodData.products.items.map((p: any) => {
-                    const variants = p.variants || [];
-                    const stockOnHand = variants.reduce((sum: number, v: any) => sum + (v.stockOnHand || 0), 0);
-                    const stockAllocated = variants.reduce((sum: number, v: any) => sum + (v.stockAllocated || 0), 0);
-                    return {
-                        id: p.id,
-                        name: p.name,
-                        slug: p.slug,
-                        originHub: p.customFields?.originHub || '',
-                        preview: p.featuredAsset?.preview,
-                        variantsCount: variants.length,
-                        totalStockOnHand: stockOnHand,
-                        totalStockAllocated: stockAllocated,
-                    };
-                });
-                setProducts(mappedProducts);
-            }
-
-            // Process Orders
-            if (orderData?.orders?.items) {
-                const mappedOrders: OrderAuditItem[] = orderData.orders.items.map((o: any) => {
-                    const hubsSet = new Set<string>();
-                    for (const line of o.lines || []) {
-                        const hub = line.productVariant?.product?.customFields?.originHub;
-                        if (hub) hubsSet.add(hub);
-                    }
-                    const hubs = Array.from(hubsSet);
-                    const shippingFee = o.shippingLines?.[0]?.priceWithTax;
-                    return {
-                        id: o.id,
-                        code: o.code,
-                        state: o.state,
-                        orderPlacedAt: o.orderPlacedAt,
-                        totalWithTax: o.totalWithTax,
-                        currencyCode: o.currencyCode,
-                        destinationCountry: o.shippingAddress?.countryCode || 'N/A',
-                        hubs,
-                        isMultiHub: Boolean(o.customFields?.isMultiHubOrder || hubs.length > 1),
-                        recipientKycId: o.customFields?.recipientKycId,
-                        itemCount: (o.lines || []).reduce((sum: number, l: any) => sum + (l.quantity || 1), 0),
-                        shippingFee,
-                    };
-                });
-                setOrders(mappedOrders);
-            }
-        } catch (err: any) {
-            setError(err?.message || 'Failed to load multi-hub data');
-        } finally {
-            setLoading(false);
-        }
-    }, []);
-
-    useEffect(() => {
-        loadData();
-    }, [loadData]);
+        await queryClient.invalidateQueries({ queryKey: MULTI_HUB_QUERY_KEY });
+    };
 
     const showToast = (msg: string) => {
         setSuccessMessage(msg);
@@ -546,27 +556,25 @@ export function HubControlPage() {
     };
 
     return (
-        <div className="space-y-6 max-w-7xl mx-auto p-4 sm:p-6 text-foreground">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                        <Warehouse className="size-6 text-primary" /> Multi-Hub Fulfillment & Stock Locations
-                    </h1>
-                    <p className="text-sm text-muted-foreground mt-1">
-                        Dual-hub warehouse routing, physical inventory dispatch, and split-shipment cross-border calculations.
-                    </p>
-                </div>
-                <div className="flex items-center gap-2">
-                    <button
+        <Page pageId="multi-hub-control">
+            <PageTitle>Multi-Hub Fulfillment &amp; Stock Locations</PageTitle>
+            <PageActionBar>
+                <ActionBarItem itemId="refresh-multi-hub">
+                    <Button
                         id="refresh-multi-hub-btn"
                         type="button"
-                        onClick={loadData}
-                        className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-lg border border-border bg-card hover:bg-muted text-foreground transition shadow-xs cursor-pointer"
+                        variant="outline"
+                        onClick={() => {
+                            setError(null);
+                            void refetch();
+                        }}
+                        disabled={isFetching}
                     >
-                        <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-                    </button>
-                    <button
+                        <RefreshCw className={`mr-2 size-4 ${isFetching ? 'animate-spin' : ''}`} /> Refresh
+                    </Button>
+                </ActionBarItem>
+                <ActionBarItem itemId="add-new-hub">
+                    <Button
                         id="add-new-hub-btn"
                         type="button"
                         onClick={() => {
@@ -575,12 +583,18 @@ export function HubControlPage() {
                             setLocationFormDesc('');
                             setIsLocationModalOpen(true);
                         }}
-                        className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition shadow-xs cursor-pointer"
                     >
-                        <Plus className="size-4" /> New Physical Hub
-                    </button>
-                </div>
-            </div>
+                        <Plus className="mr-2 size-4" /> New Physical Hub
+                    </Button>
+                </ActionBarItem>
+            </PageActionBar>
+
+            <PageLayout>
+                <FullWidthPageBlock blockId="multi-hub-main" className="animate-none!">
+                    <div className="w-full space-y-6 text-foreground">
+                        <p className="text-sm text-muted-foreground">
+                            Dual-hub warehouse routing, physical inventory dispatch, and split-shipment cross-border calculations.
+                        </p>
 
             {/* Notification Toasts / Banners */}
             {successMessage && (
@@ -597,7 +611,7 @@ export function HubControlPage() {
             )}
 
             {/* KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 <div className="p-4 bg-card border border-border rounded-lg shadow-xs">
                     <div className="flex items-center justify-between">
                         <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Active Warehouses</span>
@@ -1286,6 +1300,9 @@ export function HubControlPage() {
                     </div>
                 </div>
             )}
-        </div>
+                    </div>
+                </FullWidthPageBlock>
+            </PageLayout>
+        </Page>
     );
 }

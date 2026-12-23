@@ -8,9 +8,9 @@
     "allowSyntheticDefaultImports": true,
     "target": "es2022",
     "sourceMap": true,
+    "rootDir": ".",
     "outDir": "./dist",
-    "baseUrl": "./",
-    "incremental": true,
+    "incremental": false,
     "skipLibCheck": true,
     "strictNullChecks": false,
     "noImplicitAny": false,
@@ -24,6 +24,7 @@
   "exclude": [
     "node_modules",
     "dist",
+    "tests",
     "dashboard"
   ]
 }

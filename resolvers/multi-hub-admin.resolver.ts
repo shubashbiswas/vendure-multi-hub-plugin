@@ -4,23 +4,21 @@ import {
     Ctx,
     Fulfillment,
     ID,
-    Order,
     OrderService,
     Permission,
     Product,
     ProductService,
     RequestContext,
-    StockLocation,
     StockLocationService,
-    TransactionalConnection,
+    Transaction,
 } from '@vendure/core';
 import { MultiHubFulfillmentService } from '../services/multi-hub-fulfillment.service';
 import { FulfillmentHubDto } from '../types/multi-hub.types';
+import { CARRIER_DHL_EXPRESS } from '../constants/multi-hub.constants';
 
 @Resolver()
 export class MultiHubAdminResolver {
     constructor(
-        private connection: TransactionalConnection,
         private stockLocationService: StockLocationService,
         private productService: ProductService,
         private orderService: OrderService,
@@ -33,14 +31,19 @@ export class MultiHubAdminResolver {
         const locations = await this.stockLocationService.findAll(ctx);
         return locations.items.map(loc => {
             const cf = (loc.customFields as any) || {};
+
+            const inferredHub = cf.hubCode || (loc.name ? loc.name.toUpperCase().replace(/[^A-Z0-9]/g, '_') : 'HUB');
+            const inferredCountry = cf.countryCode || (inferredHub.split('_')[0]?.length === 2 ? inferredHub.split('_')[0] : '');
+            const inferredDomesticCarrier = cf.domesticCarrier || 'Standard Domestic Courier';
+
             return {
                 id: loc.id,
                 name: loc.name,
                 description: loc.description,
-                hubCode: cf.hubCode || (loc.name.toUpperCase().includes('BANGLADESH') ? 'BD_HUB' : loc.name.toUpperCase().includes('INDIA') ? 'IN_HUB' : 'HUB'),
-                countryCode: cf.countryCode || (loc.name.toUpperCase().includes('BANGLADESH') ? 'BD' : loc.name.toUpperCase().includes('INDIA') ? 'IN' : ''),
-                domesticCarrier: cf.domesticCarrier || (loc.name.toUpperCase().includes('BANGLADESH') ? 'Pathao' : 'Delhivery'),
-                crossBorderCarrier: cf.crossBorderCarrier || 'DHL Express',
+                hubCode: inferredHub,
+                countryCode: inferredCountry,
+                domesticCarrier: inferredDomesticCarrier,
+                crossBorderCarrier: cf.crossBorderCarrier || CARRIER_DHL_EXPRESS,
                 standardTransitDays: cf.standardTransitDays ?? 3,
             };
         });
@@ -53,7 +56,6 @@ export class MultiHubAdminResolver {
         @Args('take', { nullable: true }) take?: number,
         @Args('skip', { nullable: true }) skip?: number,
     ) {
-        const locations = (await this.stockLocationService.findAll(ctx)).items;
         const orders = await this.orderService.findAll(ctx, {
             take: take ?? 50,
             skip: skip ?? 0,
@@ -71,6 +73,7 @@ export class MultiHubAdminResolver {
         };
     }
 
+    @Transaction()
     @Mutation()
     @Allow(Permission.UpdateCatalog)
     async updateProductOriginHub(
@@ -84,6 +87,7 @@ export class MultiHubAdminResolver {
         });
     }
 
+    @Transaction()
     @Mutation()
     @Allow(Permission.UpdateOrder)
     async splitFulfillOrder(

@@ -1,12 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import {
-    CreateFulfillmentResult,
     Fulfillment,
     ID,
     isGraphQlErrorResult,
     Logger,
     Order,
-    OrderLine,
     OrderService,
     RequestContext,
     StockLocation,
@@ -14,12 +12,7 @@ import {
     TransactionalConnection,
 } from '@vendure/core';
 import { HubGroupedLines } from '../types/multi-hub.types';
-import {
-    CARRIER_DELHIVERY,
-    CARRIER_DHL_EXPRESS,
-    CARRIER_PATHAO,
-    LOGGER_CTX_FULFILLMENT,
-} from '../constants/multi-hub.constants';
+import { LOGGER_CTX_FULFILLMENT } from '../constants/multi-hub.constants';
 
 @Injectable()
 export class MultiHubFulfillmentService {
@@ -46,7 +39,8 @@ export class MultiHubFulfillmentService {
             });
 
             const carrier = ((matchingLoc?.customFields as any)?.domesticCarrier as string) ||
-                (hubCode.startsWith('BD') ? CARRIER_PATHAO : hubCode.startsWith('IN') ? CARRIER_DELHIVERY : CARRIER_DHL_EXPRESS);
+                matchingLoc?.name ||
+                'Standard Logistics';
 
             if (!groups.has(hubCode)) {
                 groups.set(hubCode, {
@@ -79,74 +73,80 @@ export class MultiHubFulfillmentService {
      * Generates traceable tracking numbers: TRK-{HUB}-{ORDER_CODE}-{TIMESTAMP}
      */
     async splitFulfillOrder(ctx: RequestContext, orderId: ID): Promise<Fulfillment[]> {
-        const order = await this.connection.getRepository(ctx, Order).findOne({
-            where: { id: orderId },
-            relations: [
-                'lines',
-                'lines.productVariant',
-                'lines.productVariant.product',
-                'fulfillments',
-                'fulfillments.lines',
-            ],
-        });
+        const executeSplit = async (txCtx: RequestContext): Promise<Fulfillment[]> => {
+            const order = await this.connection.getRepository(txCtx, Order).findOne({
+                where: { id: orderId },
+                relations: [
+                    'lines',
+                    'lines.productVariant',
+                    'lines.productVariant.product',
+                    'fulfillments',
+                    'fulfillments.lines',
+                ],
+            });
 
-        if (!order) {
-            throw new Error(`Order with ID ${orderId} not found`);
-        }
+            if (!order) {
+                throw new Error(`Order with ID ${orderId} not found`);
+            }
 
-        if (order.state !== 'PaymentSettled' && order.state !== 'PartiallyShipped') {
-            Logger.warn(
-                `Order ${order.code} is in state ${order.state}. Automatic fulfillment split typically expects PaymentSettled or PartiallyShipped.`,
-                LOGGER_CTX_FULFILLMENT
-            );
-        }
-
-        const locations = (await this.stockLocationService.findAll(ctx)).items;
-        const groups = this.groupOrderLinesByHub(order, locations);
-        const fulfillments: Fulfillment[] = [];
-
-        for (const [hubCode, group] of groups.entries()) {
-            const trackingCode = `TRK-${hubCode}-${order.code}-${Date.now().toString().slice(-4)}`;
-            const linesInput = group.lines.map(l => ({
-                orderLineId: l.orderLineId,
-                quantity: l.quantity,
-            }));
-
-            Logger.info(
-                `Creating split fulfillment for order ${order.code}: Hub ${hubCode}, Handler: ${group.carrier}, Tracking: ${trackingCode}, Lines: ${linesInput.length}`,
-                LOGGER_CTX_FULFILLMENT
-            );
-
-            try {
-                const result = await this.orderService.createFulfillment(ctx, {
-                    lines: linesInput,
-                    handler: {
-                        code: 'manual-fulfillment',
-                        arguments: [
-                            { name: 'method', value: group.carrier },
-                            { name: 'trackingCode', value: trackingCode },
-                        ],
-                    },
-                });
-
-                if (isGraphQlErrorResult(result)) {
-                    Logger.error(
-                        `Failed to create fulfillment for Hub ${hubCode} on order ${order.code}: ${result.message}`,
-                        LOGGER_CTX_FULFILLMENT
-                    );
-                    throw new Error(result.message);
-                }
-
-                fulfillments.push(result as Fulfillment);
-            } catch (err: any) {
-                Logger.error(
-                    `Exception creating split fulfillment for Hub ${hubCode}: ${err.message}`,
+            if (order.state !== 'PaymentSettled' && order.state !== 'PartiallyShipped') {
+                Logger.warn(
+                    `Order ${order.code} is in state ${order.state}. Automatic fulfillment split typically expects PaymentSettled or PartiallyShipped.`,
                     LOGGER_CTX_FULFILLMENT
                 );
-                throw err;
             }
-        }
 
-        return fulfillments;
+            const locations = (await this.stockLocationService.findAll(txCtx)).items;
+            const groups = this.groupOrderLinesByHub(order, locations);
+            const fulfillments: Fulfillment[] = [];
+
+            for (const [hubCode, group] of groups.entries()) {
+                const trackingCode = `TRK-${hubCode}-${order.code}-${Date.now().toString().slice(-4)}`;
+                const linesInput = group.lines.map(l => ({
+                    orderLineId: l.orderLineId,
+                    quantity: l.quantity,
+                }));
+
+                Logger.info(
+                    `Creating split fulfillment for order ${order.code}: Hub ${hubCode}, Handler: ${group.carrier}, Tracking: ${trackingCode}, Lines: ${linesInput.length}`,
+                    LOGGER_CTX_FULFILLMENT
+                );
+
+                try {
+                    const result = await this.orderService.createFulfillment(txCtx, {
+                        lines: linesInput,
+                        handler: {
+                            code: 'manual-fulfillment',
+                            arguments: [
+                                { name: 'method', value: group.carrier },
+                                { name: 'trackingCode', value: trackingCode },
+                            ],
+                        },
+                    });
+
+                    if (isGraphQlErrorResult(result)) {
+                        Logger.error(
+                            `Failed to create fulfillment for Hub ${hubCode} on order ${order.code}: ${result.message}`,
+                            LOGGER_CTX_FULFILLMENT
+                        );
+                        throw new Error(result.message);
+                    }
+
+                    fulfillments.push(result as Fulfillment);
+                } catch (err: any) {
+                    Logger.error(
+                        `Exception creating split fulfillment for Hub ${hubCode}: ${err.message}`,
+                        LOGGER_CTX_FULFILLMENT
+                    );
+                    throw err;
+                }
+            }
+
+            return fulfillments;
+        };
+
+        return typeof (this.connection as any).withTransaction === 'function'
+            ? (this.connection as any).withTransaction(ctx, executeSplit)
+            : executeSplit(ctx);
     }
 }

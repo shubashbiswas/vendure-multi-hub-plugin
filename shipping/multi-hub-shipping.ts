@@ -20,7 +20,7 @@ export const multiHubShippingEligibilityChecker = new ShippingEligibilityChecker
             description: [{ languageCode: LanguageCode.en, value: 'Allowed country code (e.g. BD, IN) or ALL' }],
         },
     },
-    check: (ctx, order, args) => {
+    check: (_ctx, order, args) => {
         if (!order.shippingAddress?.countryCode) {
             return true;
         }
@@ -48,7 +48,7 @@ export const multiHubShippingCalculator = new ShippingCalculator({
             description: [{ languageCode: LanguageCode.en, value: 'International shipping rate per originating supply hub' }],
         },
     },
-    calculate: (ctx, order, args) => {
+    calculate: (_ctx, order, args) => {
         const destCountry = order.shippingAddress?.countryCode?.toUpperCase();
         const hubsInOrder = new Set<string>();
 
@@ -59,12 +59,17 @@ export const multiHubShippingCalculator = new ShippingCalculator({
             }
         }
 
+        const singleHub = hubsInOrder.size === 1 ? Array.from(hubsInOrder)[0].toUpperCase() : null;
+        const hubCountry = singleHub ? singleHub.split('_')[0] : null;
+
         const isDomestic = Boolean(
             destCountry &&
-            hubsInOrder.size === 1 &&
+            singleHub &&
+            hubCountry &&
             (
-                (destCountry === 'BD' && hubsInOrder.has('BD_HUB')) ||
-                (destCountry === 'IN' && hubsInOrder.has('IN_HUB'))
+                hubCountry === destCountry ||
+                (destCountry === 'BD' && (hubCountry === 'BD' || singleHub.includes('BANGLADESH'))) ||
+                (destCountry === 'IN' && (hubCountry === 'IN' || singleHub.includes('INDIA')))
             )
         );
 

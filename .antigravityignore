@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+*.map
+*.log
+.turbo/
+.env
+.env.*
+.DS_Store
+Thumbs.db
+*.pem
+*.key
+*.cert
+*.crt

@@ -1,17 +1,18 @@
 {
-  "name": "@suisuto/vendure-plugin-multi-hub",
-  "version": "1.0.0",
+  "name": "@suisuto/vendure-multi-hub-plugin",
+  "version": "2.1.0",
   "description": "Multi-hub fulfillment and warehouse routing plugin for Vendure",
   "author": "Suisuto",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/suisuto/vendure-multi-hub-plugin.git"
+    "url": "git+https://github.com/shubashbiswas/suisuto-vendure-TanStack.git",
+    "directory": "apps/packages/multi-hub"
   },
   "bugs": {
-    "url": "https://github.com/suisuto/vendure-multi-hub-plugin/issues"
+    "url": "https://github.com/shubashbiswas/suisuto-vendure-TanStack/issues"
   },
-  "homepage": "https://github.com/suisuto/vendure-multi-hub-plugin#readme",
+  "homepage": "https://github.com/shubashbiswas/suisuto-vendure-TanStack/tree/main/apps/packages/multi-hub#readme",
   "keywords": [
     "vendure",
     "vendure-plugin",
@@ -31,32 +32,39 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE",
+    "dashboard"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc && node -e \"require('fs').cpSync('dashboard','dist/dashboard',{recursive:true})\"",
+    "prepare": "npm run build",
     "test": "ts-node -T tests/multi-hub.spec.ts"
   },
   "peerDependencies": {
     "@nestjs/common": ">=10.0.0",
     "@nestjs/graphql": ">=12.0.0",
-    "@vendure/core": ">=3.0.0",
-    "@vendure/dashboard": ">=3.0.0",
+    "@vendure/core": ">=3.7.3",
+    "@vendure/dashboard": ">=3.7.3",
     "typeorm": ">=0.3.0"
   },
   "dependencies": {
-    "graphql-tag": "^2.12.7",
+    "graphql-tag": "^2.13.0",
     "lucide-react": "^0.536.0"
   },
   "devDependencies": {
-    "@nestjs/common": "11.2.5",
-    "@nestjs/graphql": "13.1.0",
-    "@types/node": "^22.0.0",
-    "@types/react": "^19.0.0",
-    "@vendure/core": "3.7.3",
-    "@vendure/dashboard": "3.7.3",
-    "react": "^19.0.0",
-    "typeorm": "^1.1.1",
-    "typescript": "^5.8.0"
+    "@nestjs/common": "^12.7.4",
+    "@nestjs/graphql": "~14.2.2",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vendure/core": "^3.9.0",
+    "@vendure/dashboard": "^3.9.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ts-node": "10.9.2",
+    "typeorm": "^1.1.4",
+    "typescript": "^6.0.3"
   }
 }

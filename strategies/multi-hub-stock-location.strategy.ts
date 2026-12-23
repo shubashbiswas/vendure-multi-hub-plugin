@@ -11,8 +11,8 @@ import {
 
 export class MultiHubStockLocationStrategy implements StockLocationStrategy {
     getAvailableStock(
-        ctx: RequestContext,
-        productVariantId: ID,
+        _ctx: RequestContext,
+        _productVariantId: ID,
         stockLevels: StockLevel[],
     ): AvailableStock {
         const stockOnHand = stockLevels.reduce((sum, sl) => sum + sl.stockOnHand, 0);
@@ -21,7 +21,7 @@ export class MultiHubStockLocationStrategy implements StockLocationStrategy {
     }
 
     async forAllocation(
-        ctx: RequestContext,
+        _ctx: RequestContext,
         stockLocations: StockLocation[],
         orderLine: OrderLine,
         quantity: number,
